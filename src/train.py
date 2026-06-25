@@ -1,91 +1,82 @@
-import numpy as np
-import pandas as pd
-import matplotlib.pyplot as plt
+import numpy as np # linear algebra
+import pandas as pd # data processing, CSV file I/O (e.g. pd.read_csv)
+import matplotlib.pyplot as plt #to plot charts
+import seaborn as sns #used for data visualization
+import warnings #avoid warning flash
 
-# preprocessing
-from sklearn.preprocessing import LabelEncoder, StandardScaler
-from sklearn.model_selection import train_test_split, cross_val_score, GridSearchCV, StratifiedKFold
-
-# models
-from sklearn.linear_model import LinearRegression, SGDRegressor, RidgeCV
-from sklearn.svm import SVR, LinearSVR
-from sklearn.ensemble import RandomForestRegressor, GradientBoostingRegressor, ExtraTreesRegressor 
-from sklearn.ensemble import BaggingRegressor, AdaBoostRegressor, VotingRegressor 
-from sklearn.neural_network import MLPRegressor
-from sklearn.tree import DecisionTreeRegressor
-import sklearn.model_selection
-from sklearn.model_selection import cross_val_predict as cvp
-from sklearn import metrics
-from sklearn.metrics import r2_score, mean_absolute_error, mean_squared_error
-
+warnings.filterwarnings('ignore')
 # Set plotting style
 plt.style.use('seaborn-v0_8-whitegrid')
 
 # Load the data (Assuming the file path is correct)
 try:
-    df = pd.read_csv("data/vehicles.csv")
+    df=pd.read_csv("data/diabetes.csv")
 except FileNotFoundError:
     print("Error: Please make sure the file 'data/v1-legacy-carapi-datafeed-sample.csv' is in the correct path.")
     exit()
 
-sample_size = int(0.01*len(df))
+df=df.drop_duplicates()
 
-df = df.sample(n=sample_size)
+#replacing 0 values with median of that column
+df['Glucose']=df['Glucose'].replace(0,df['Glucose'].mean())#normal distribution
+df['BloodPressure']=df['BloodPressure'].replace(0,df['BloodPressure'].mean())#normal distribution
+df['SkinThickness']=df['SkinThickness'].replace(0,df['SkinThickness'].median())#skewed distribution
+df['Insulin']=df['Insulin'].replace(0,df['Insulin'].median())#skewed distribution
+df['BMI']=df['BMI'].replace(0,df['BMI'].median())#skewed distribution
 
-drop_columns = ['url', 'title_status', 'VIN', 'size', 'image_url', 'lat','long']
-df = df.drop(columns = drop_columns)
+from sklearn.preprocessing import QuantileTransformer
+df_selected=df.drop(['BloodPressure','Insulin','DiabetesPedigreeFunction'],axis='columns')
+x=df_selected
+quantile  = QuantileTransformer()
+X = quantile.fit_transform(x)
+df_new=quantile.transform(X)
+df_new=pd.DataFrame(X)
+df_new.columns =['Pregnancies', 'Glucose','SkinThickness','BMI','Age','Outcome']
+df_new.head()
 
-df = df.fillna(0)
+target_name='Outcome'
+y= df_new[target_name]#given predictions - training data 
+X=df_new.drop(target_name,axis=1)#dropping the Outcome column and keeping all other columns as X
 
-numerics = ['int8', 'int16', 'int32', 'int64', 'float16', 'float32', 'float64']
-categorical_columns = []
-features = df.columns.values.tolist()
-for col in features:
-    if df[col].dtype in numerics: continue
-    categorical_columns.append(col)
-# Encoding categorical features
-for col in categorical_columns:
-    if col in df.columns:
-        le = LabelEncoder()
-        le.fit(list(df[col].astype(str).values))
-        df[col] = le.transform(list(df[col].astype(str).values))
+corrmat=df.corr()
+sns_plot = sns.heatmap(corrmat, annot=True)
+fig = sns_plot.get_figure()
+fig.savefig("out/corr.png")
 
-df['year'] = (df['year']-1900).astype(int)
-df['odometer'] = df['odometer'].astype(int)
+exit()
+
+from sklearn.model_selection import train_test_split
+X_train, X_test, y_train, y_test= train_test_split(X,y,test_size=0.2,random_state=0)#splitting data in 80% train, 20%test
+
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.model_selection import RepeatedStratifiedKFold
+from sklearn.metrics import classification_report,confusion_matrix
+from sklearn.metrics import f1_score, precision_score, recall_score
+from sklearn.model_selection import GridSearchCV
+
+knn= KNeighborsClassifier()
+n_neighbors = list(range(15,25))
+p=[1,2]
+weights = ['uniform', 'distance']
+metric = ['euclidean', 'manhattan', 'minkowski']
+
+#convert to dictionary
+hyperparameters = dict(n_neighbors=n_neighbors, p=p,weights=weights,metric=metric)
+
+#Making model
+cv = RepeatedStratifiedKFold(n_splits=10, n_repeats=3, random_state=1)
+grid_search = GridSearchCV(estimator=knn, param_grid=hyperparameters, n_jobs=-1, cv=cv, scoring='f1',error_score=0)
+
+best_model = grid_search.fit(X_train,y_train)
+
+print('Best leaf_size:', best_model.best_estimator_.get_params()['leaf_size'])
+print('Best p:', best_model.best_estimator_.get_params()['p'])
+print('Best n_neighbors:', best_model.best_estimator_.get_params()['n_neighbors'])
+
+knn_pred = best_model.predict(X_test)
 
 
-# TRAIN
-
-valid_part = 0.3
-target_name = 'price'
-train_target0 = df[target_name]
-train0 = df.drop([target_name], axis=1)
-
-
-train0, test0, train_target0, test_target0 = train_test_split(train0, train_target0, test_size=0.2, random_state=0)
-
-# For boosting model
-train0b = train0
-train_target0b = train_target0
-# Synthesis valid as test for selection models
-trainb, testb, targetb, target_testb = train_test_split(train0b, train_target0b, test_size=valid_part, random_state=0)
-
-# Synthesis valid as test for selection models
-train, test, target, target_test = train_test_split(train0, train_target0, test_size=valid_part, random_state=0)
-
-
-mlp = MLPRegressor()
-param_grid = {'hidden_layer_sizes': [i for i in range(2,20)],
-              'activation': ['relu'],
-              'solver': ['adam'],
-              'learning_rate': ['constant'],
-              'learning_rate_init': [0.01],
-              'power_t': [0.5],
-              'alpha': [0.0001],
-              'max_iter': [1000],
-              'early_stopping': [True],
-              'warm_start': [False]}
-mlp_GS = GridSearchCV(mlp, param_grid=param_grid, 
-                   cv=10, verbose=True, pre_dispatch='2*n_jobs')
-
-mlp_GS.fit(train, target)
+print("Classification Report is:\n",classification_report(y_test,knn_pred))
+print("\n F1:\n",f1_score(y_test,knn_pred))
+print("\n Precision score is:\n",precision_score(y_test,knn_pred))
+print("\n Recall score is:\n",recall_score(y_test,knn_pred))
