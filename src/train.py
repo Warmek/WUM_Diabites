@@ -24,6 +24,7 @@ df['SkinThickness']=df['SkinThickness'].replace(0,df['SkinThickness'].median())#
 df['Insulin']=df['Insulin'].replace(0,df['Insulin'].median())#skewed distribution
 df['BMI']=df['BMI'].replace(0,df['BMI'].median())#skewed distribution
 
+from sklearn.neural_network import MLPClassifier
 from sklearn.preprocessing import QuantileTransformer
 df_selected=df.drop(['BloodPressure','Insulin','DiabetesPedigreeFunction'],axis='columns')
 x=df_selected
@@ -48,13 +49,13 @@ exit()
 from sklearn.model_selection import train_test_split
 X_train, X_test, y_train, y_test= train_test_split(X,y,test_size=0.2,random_state=0)#splitting data in 80% train, 20%test
 
-from sklearn.neighbors import KNeighborsClassifier
+from sklearn.neural_network import MLPClassifier
 from sklearn.model_selection import RepeatedStratifiedKFold
 from sklearn.metrics import classification_report,confusion_matrix
 from sklearn.metrics import f1_score, precision_score, recall_score
 from sklearn.model_selection import GridSearchCV
 
-knn= KNeighborsClassifier()
+model= MLPClassifier(random_state=42, max_iter=30_000).fit(X_train, y_train)
 n_neighbors = list(range(15,25))
 p=[1,2]
 weights = ['uniform', 'distance']
@@ -65,7 +66,7 @@ hyperparameters = dict(n_neighbors=n_neighbors, p=p,weights=weights,metric=metri
 
 #Making model
 cv = RepeatedStratifiedKFold(n_splits=10, n_repeats=3, random_state=1)
-grid_search = GridSearchCV(estimator=knn, param_grid=hyperparameters, n_jobs=-1, cv=cv, scoring='f1',error_score=0)
+grid_search = GridSearchCV(estimator=model, param_grid=hyperparameters, n_jobs=-1, cv=cv, scoring='f1',error_score=0)
 
 best_model = grid_search.fit(X_train,y_train)
 
@@ -80,3 +81,6 @@ print("Classification Report is:\n",classification_report(y_test,knn_pred))
 print("\n F1:\n",f1_score(y_test,knn_pred))
 print("\n Precision score is:\n",precision_score(y_test,knn_pred))
 print("\n Recall score is:\n",recall_score(y_test,knn_pred))
+sns_plot = sns.heatmap(confusion_matrix(y_test,knn_pred))
+fig = sns_plot.get_figure()
+fig.savefig("out/corr.png")
